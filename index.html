@@ -1,0 +1,844 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#07130e">
+<title>PeopleNotes - Public Chat</title>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
+<style>
+*{box-sizing:border-box}
+
+body{
+ margin:0;
+ background:#07130e;
+ color:white;
+ font-family:Arial,sans-serif;
+}
+
+header{
+ background:#10271d;
+ padding:17px;
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+ border-bottom:1px solid #244b35;
+}
+
+header h2{
+ margin:0;
+ color:#35e99b;
+}
+
+.container{
+ max-width:700px;
+ margin:auto;
+ padding:15px;
+}
+
+.card{
+ background:#14291e;
+ padding:18px;
+ border-radius:13px;
+ margin-bottom:15px;
+}
+
+input{
+ width:100%;
+ padding:14px;
+ margin:8px 0;
+ border:1px solid #315b43;
+ border-radius:8px;
+ background:#081b12;
+ color:white;
+ outline:none;
+ font-size:15px;
+}
+
+button{
+ padding:13px 17px;
+ border:0;
+ border-radius:8px;
+ background:#20ce87;
+ color:#001b10;
+ font-weight:bold;
+ cursor:pointer;
+}
+
+button:disabled{
+ opacity:.5;
+ cursor:not-allowed;
+}
+
+.full{width:100%}
+
+.hidden{display:none!important}
+
+.muted{
+ color:#9dbba9;
+ font-size:13px;
+}
+
+#status{
+ padding:10px;
+ border-radius:8px;
+ background:#20392c;
+ color:#9fe8bd;
+ font-size:13px;
+ margin:10px 0;
+}
+
+#messages{
+ height:48vh;
+ min-height:300px;
+ overflow-y:auto;
+ background:#081a11;
+ border-radius:10px;
+ padding:12px;
+}
+
+.message{
+ background:#203c2d;
+ padding:12px;
+ border-radius:10px;
+ margin:10px 0;
+ max-width:90%;
+ overflow-wrap:anywhere;
+}
+
+.message.mine{
+ background:#087b4d;
+ margin-left:auto;
+}
+
+.message .name{
+ color:#47e9a2;
+ font-weight:bold;
+ font-size:13px;
+}
+
+.message .time{
+ color:#b0cbb9;
+ font-size:11px;
+}
+
+.message p{
+ margin:7px 0;
+ line-height:1.4;
+}
+
+.system{
+ text-align:center;
+ color:#9cbaa8;
+ font-size:12px;
+ margin:12px;
+}
+
+.send{
+ display:flex;
+ gap:8px;
+ margin-top:10px;
+}
+
+.send input{
+ flex:1;
+ min-width:0;
+}
+
+.send button{
+ align-self:center;
+}
+
+.participant{
+ background:#203b2c;
+ padding:9px 12px;
+ margin:6px 0;
+ border-radius:8px;
+ font-size:14px;
+}
+
+.dot{
+ display:inline-block;
+ width:8px;
+ height:8px;
+ border-radius:50%;
+ background:#35e99b;
+ margin-right:7px;
+}
+
+.danger{
+ background:#963b3b;
+ color:white;
+}
+
+.secondary{
+ background:#294737;
+ color:white;
+}
+
+footer{
+ text-align:center;
+ color:#71917c;
+ padding:20px;
+ font-size:12px;
+}
+
+</style>
+</head>
+
+<body>
+
+<header>
+<h2>PeopleNotes</h2>
+<span class="muted">PUBLIC CHAT</span>
+</header>
+
+<div class="container">
+
+<!-- JOIN SCREEN -->
+
+<section id="joinScreen">
+
+<div class="card">
+<h2>Welcome to PeopleNotes</h2>
+
+<p class="muted">
+Meet people, share messages and join the public conversation.
+</p>
+
+<input
+ id="username"
+ maxlength="20"
+ placeholder="Choose your username"
+ autocomplete="nickname"
+>
+
+<button class="full" id="joinButton" onclick="joinChat()">
+Join Public Chat
+</button>
+
+<div id="joinStatus" class="muted"></div>
+</div>
+
+<div class="card">
+<h3>About this room</h3>
+<p class="muted">
+Everyone connected to the public room can see messages.
+No account or password is required.
+</p>
+</div>
+
+</section>
+
+<!-- CHAT SCREEN -->
+
+<section id="chatScreen" class="hidden">
+
+<div class="card">
+
+<h3>🌍 Public Chatroom</h3>
+
+<div id="status">
+Connecting...
+</div>
+
+<p class="muted">
+Your username: <strong id="myUsername"></strong>
+</p>
+
+<button class="secondary" onclick="showParticipants()">
+Participants
+</button>
+
+<button class="danger" onclick="leaveChat()">
+Leave Chat
+</button>
+
+</div>
+
+<!-- PARTICIPANTS -->
+
+<div class="card hidden" id="participantsCard">
+<h3>People in the room</h3>
+<div id="participants"></div>
+</div>
+
+<!-- MESSAGES -->
+
+<div class="card">
+
+<div id="messages">
+<div class="system">Welcome to PeopleNotes!</div>
+</div>
+
+<div class="send">
+
+<input
+ id="messageInput"
+ maxlength="1000"
+ placeholder="Write a message..."
+ disabled
+>
+
+<button id="sendButton" onclick="sendMessage()" disabled>
+Send
+</button>
+
+</div>
+
+<p class="muted">
+Be respectful. Do not share passwords, addresses or private information.
+</p>
+
+</div>
+
+</section>
+
+</div>
+
+<footer>
+PeopleNotes Public Chat · WebRTC
+</footer>
+
+<script>
+
+// =====================================
+// PEOPLENOTES PUBLIC CHAT
+// HTML + CSS + JAVASCRIPT + WEBRTC
+// =====================================
+
+// All users join the same public room.
+const ROOM_ID = "peoplenotes-global-public-room-2026";
+
+let peer = null;
+let hostConnection = null;
+let connections = {};
+let participants = {};
+let username = "";
+let isHost = false;
+let connected = false;
+let reconnecting = false;
+let chatHistory = [];
+
+const $ = id => document.getElementById(id);
+
+// =====================================
+// JOIN CHAT
+// =====================================
+
+function joinChat(){
+
+ username = $("username").value.trim();
+
+ if(!username){
+  alert("Please enter a username.");
+  return;
+ }
+
+ if(!/^[a-zA-Z0-9_ ]{2,20}$/.test(username)){
+  alert("Use 2-20 letters, numbers, spaces or underscores.");
+  return;
+ }
+
+ $("joinButton").disabled = true;
+ $("joinStatus").textContent = "Connecting to public room...";
+
+ $("myUsername").textContent = username;
+
+ $("joinScreen").classList.add("hidden");
+ $("chatScreen").classList.remove("hidden");
+
+ connectToRoom();
+}
+
+// =====================================
+// CONNECT TO THE PUBLIC ROOM
+// =====================================
+
+function connectToRoom(){
+
+ isHost = false;
+ connected = false;
+ connections = {};
+ participants = {};
+ hostConnection = null;
+
+ setStatus("Finding public room...");
+
+ try{
+
+  // First visitor attempts to become room host.
+  peer = new Peer(ROOM_ID);
+
+  peer.on("open", id=>{
+
+   isHost = true;
+   connected = true;
+
+   participants[id] = username;
+
+   setStatus("Connected · You are hosting the room");
+
+   addSystem("You created the public room.");
+
+   enableChat();
+   updateParticipants();
+
+  });
+
+  peer.on("connection", conn=>{
+   handleHostConnection(conn);
+  });
+
+  peer.on("error", err=>{
+
+   if(err.type === "unavailable-id"){
+    becomeGuest();
+   }else{
+    setStatus("Connection error: "+err.type);
+   }
+
+  });
+
+  peer.on("disconnected",()=>{
+   setStatus("Disconnected from signaling service.");
+  });
+
+  peer.on("close",()=>{
+   if(connected){
+    connected=false;
+    setStatus("Room connection closed.");
+   }
+  });
+
+ }catch(error){
+
+  setStatus("Unable to connect. Check your internet.");
+
+ }
+
+}
+
+// =====================================
+// JOIN AN EXISTING ROOM
+// =====================================
+
+function becomeGuest(){
+
+ if(!peer)return;
+
+ peer.destroy();
+ peer = null;
+
+ peer = new Peer();
+
+ peer.on("open",()=>{
+
+  setStatus("Joining existing room...");
+
+  hostConnection = peer.connect(ROOM_ID,{
+   reliable:true
+  });
+
+  hostConnection.on("open",()=>{
+
+   connected=true;
+   hostConnection.send({
+    type:"join",
+    username:username
+   });
+
+   setStatus("Connected to public chatroom.");
+
+   enableChat();
+
+  });
+
+  hostConnection.on("data",data=>{
+   handleGuestData(data);
+  });
+
+  hostConnection.on("close",()=>{
+   connected=false;
+   disableChat();
+   setStatus("Room host disconnected. Leave and retry to reconnect.");
+  });
+
+  hostConnection.on("error",()=>{
+   setStatus("Unable to reach room host.");
+  });
+
+  setTimeout(()=>{
+   if(!connected){
+    setStatus("Could not join. The room may have closed.");
+   }
+  },10000);
+
+ });
+
+ peer.on("error",err=>{
+  setStatus("Connection error: "+err.type);
+ });
+
+}
+
+// =====================================
+// HOST RECEIVES CONNECTIONS
+// =====================================
+
+function handleHostConnection(conn){
+
+ conn.on("open",()=>{
+
+  connections[conn.peer]=conn;
+
+ });
+
+ conn.on("data",data=>{
+
+  if(!data || typeof data!=="object")return;
+
+  if(data.type==="join"){
+
+   let name=String(data.username||"Guest").slice(0,20);
+
+   participants[conn.peer]=name;
+
+   // Send current participants and recent messages.
+   conn.send({
+    type:"welcome",
+    participants:participants,
+    history:chatHistory
+   });
+
+   broadcast({
+    type:"system",
+    text:name+" joined the chat."
+   },conn.peer);
+
+   updateParticipants();
+
+  }
+
+  if(data.type==="chat"){
+
+   if(!participants[conn.peer])return;
+
+   let message={
+    type:"chat",
+    username:participants[conn.peer],
+    text:String(data.text||"").slice(0,1000),
+    time:Date.now()
+   };
+
+   if(!message.text.trim())return;
+
+   chatHistory.push(message);
+   chatHistory=chatHistory.slice(-100);
+
+   addMessage(message,false);
+
+   broadcast(message,conn.peer);
+
+  }
+
+ });
+
+ conn.on("close",()=>{
+
+  let name=participants[conn.peer];
+
+  delete connections[conn.peer];
+  delete participants[conn.peer];
+
+  if(name){
+   broadcast({
+    type:"system",
+    text:name+" left the chat."
+   });
+  }
+
+  updateParticipants();
+
+ });
+
+}
+
+// =====================================
+// GUEST RECEIVES DATA
+// =====================================
+
+function handleGuestData(data){
+
+ if(!data || typeof data!=="object")return;
+
+ if(data.type==="welcome"){
+
+  participants=data.participants||{};
+
+  addSystem("You joined the public chatroom.");
+
+  (data.history||[]).forEach(message=>{
+   addMessage(message,false);
+  });
+
+  updateParticipants();
+
+ }
+
+ if(data.type==="chat"){
+
+  addMessage(data,false);
+
+ }
+
+ if(data.type==="system"){
+
+  addSystem(data.text);
+
+ }
+
+ if(data.type==="participants"){
+
+  participants=data.participants||{};
+
+  updateParticipants();
+
+ }
+
+}
+
+// =====================================
+// BROADCAST MESSAGE
+// =====================================
+
+function broadcast(data,excludeId=null){
+
+ Object.keys(connections).forEach(id=>{
+
+  if(id===excludeId)return;
+
+  let conn=connections[id];
+
+  if(conn && conn.open){
+   conn.send(data);
+  }
+
+ });
+
+}
+
+// =====================================
+// SEND CHAT MESSAGE
+// =====================================
+
+function sendMessage(){
+
+ let input=$("messageInput");
+ let text=input.value.trim();
+
+ if(!text)return;
+
+ if(!connected){
+  alert("You are not connected.");
+  return;
+ }
+
+ if(text.length>1000){
+  alert("Message is too long.");
+  return;
+ }
+
+ let message={
+  type:"chat",
+  username:username,
+  text:text,
+  time:Date.now()
+ };
+
+ if(isHost){
+
+  chatHistory.push(message);
+  chatHistory=chatHistory.slice(-100);
+
+  addMessage(message,true);
+  broadcast(message);
+
+ }else{
+
+  if(hostConnection && hostConnection.open){
+
+   hostConnection.send({
+    type:"chat",
+    text:text
+   });
+
+  }else{
+
+   alert("Your connection to the host is lost.");
+   return;
+
+  }
+
+ }
+
+ input.value="";
+
+}
+
+// =====================================
+// DISPLAY MESSAGES
+// =====================================
+
+function addMessage(message,mine){
+
+ let box=$("messages");
+
+ let div=document.createElement("div");
+ div.className="message";
+
+ if(mine){
+  div.classList.add("mine");
+ }
+
+ let name=document.createElement("div");
+ name.className="name";
+ name.textContent="@"+message.username;
+
+ let text=document.createElement("p");
+ text.textContent=message.text;
+
+ let time=document.createElement("div");
+ time.className="time";
+ time.textContent=new Date(message.time).toLocaleTimeString();
+
+ div.append(name,text,time);
+
+ box.appendChild(div);
+
+ box.scrollTop=box.scrollHeight;
+
+}
+
+function addSystem(text){
+
+ let box=$("messages");
+
+ let div=document.createElement("div");
+ div.className="system";
+ div.textContent=text;
+
+ box.appendChild(div);
+ box.scrollTop=box.scrollHeight;
+
+}
+
+// =====================================
+// PARTICIPANTS
+// =====================================
+
+function showParticipants(){
+
+ $("participantsCard").classList.toggle("hidden");
+
+}
+
+function updateParticipants(){
+
+ let box=$("participants");
+ box.innerHTML="";
+
+ Object.values(participants).forEach(name=>{
+
+  let div=document.createElement("div");
+  div.className="participant";
+
+  let dot=document.createElement("span");
+  dot.className="dot";
+
+  div.append(dot,document.createTextNode(name));
+
+  box.appendChild(div);
+
+ });
+
+ $("onlineStatus");
+
+ broadcast({
+  type:"participants",
+  participants:participants
+ });
+
+}
+
+// =====================================
+// CHAT CONTROLS
+// =====================================
+
+function setStatus(text){
+ $("status").textContent=text;
+}
+
+function enableChat(){
+
+ $("messageInput").disabled=false;
+ $("sendButton").disabled=false;
+
+}
+
+function disableChat(){
+
+ $("messageInput").disabled=true;
+ $("sendButton").disabled=true;
+
+}
+
+// =====================================
+// LEAVE CHAT
+// =====================================
+
+function leaveChat(){
+
+ connected=false;
+
+ if(peer){
+  peer.destroy();
+  peer=null;
+ }
+
+ hostConnection=null;
+ connections={};
+ participants={};
+
+ $("chatScreen").classList.add("hidden");
+ $("joinScreen").classList.remove("hidden");
+
+ $("joinButton").disabled=false;
+ $("joinStatus").textContent="You left the chat.";
+
+ $("messages").innerHTML=
+ '<div class="system">Welcome to PeopleNotes!</div>';
+
+ disableChat();
+
+}
+
+// =====================================
+// ENTER KEY
+// =====================================
+
+$("messageInput").addEventListener("keydown",e=>{
+
+ if(e.key==="Enter"){
+  sendMessage();
+ }
+
+});
+
+</script>
+
+</body>
+</html>
